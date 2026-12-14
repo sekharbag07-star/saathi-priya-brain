@@ -1,0 +1,17 @@
+# Saathi Priya — development handoff status
+
+Updated: 12 December 2026
+
+## This package update
+- Updated `scripts/run-tests.js` to continue through all registered test groups, aggregate PASS/FAIL/SKIP results, and return non-zero on any failure.
+- The one-command entry point remains `npm test`.
+- Test discovery covers `tests/unit`, `tests/integration`, `tests/security`, and `tests/end-to-end`, plus the retained legacy regression runner.
+- Added `tests/README.md` with usage and isolation notes.
+- No legacy test was deleted: duplication was not proven.
+- Excluded dependency caches, database files, backups and logs from this handoff archive.
+
+## Verification boundary
+This packaging pass performed JavaScript syntax checks for the changed runner and ZIP integrity validation. The complete `npm test` runtime suite was not executed in this packaging pass because this isolated workspace has no installed `node_modules`. Therefore runtime test status is NOT VERIFIED.
+
+## Product roadmap status
+This is not a Phase 2 completion certificate and does not claim Phases 3–9 are implemented. Phase 2 security, production network/TLS, real provider credentials, device/app integrations and deployment evidence must be verified against the canonical master source of truth before release. Tool execution must remain disabled until its authorization, approval, audit and result-verification gates pass end to end.

@@ -1,0 +1,103 @@
+
+# ==========================================
+# SAATHI PRIYA - PRIVATE FILES KI SURAKSHA
+# ==========================================
+
+# Private configuration aur secrets
+.env
+.env.*
+!.env.example
+
+# Node.js packages
+node_modules/
+
+# Debug aur error logs
+logs/
+*.log
+npm-debug.log*
+
+# SQLite database aur temporary journal files
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-shm
+*.sqlite-wal
+*.db-shm
+*.db-wal
+
+# Operating system ki temporary files
+.DS_Store
+Thumbs.db
+
+# Editor ki temporary settings
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Encrypted backup archives and restore staging
+backups/
+*.spa
+*.sqlite.tmp
+*.restore
+
+# Additional secret and credential protections
+*.token
+*.tokens
+*.secret
+*.secrets
+*.credential
+*.credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.jks
+*.keystore
+.npmrc
+**/.aws/credentials
+**/credentials.json
+**/service-account*.json
+
+# Protected sibling project
+MyHome-Brain-API/
+
+# Additional generated output and reports
+coverage/
+build/
+dist/
+generated-reports/
+reports/generated/
+**/*-generated-report.*
+**/SAATHI-PRIYA-MASTER-VERIFY-*.json
+
+# Additional log and temporary/editor files
+*.log.*
+*.swp
+*.swo
+*.orig
+*~
+
+# SQLite journal sidecars
+*.sqlite-journal
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
+*.db-journal
+
+# Backup and archive files
+backup/
+*.bak
+*.backup
+*.backup.*
+*.dump
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+*.rar

@@ -1,0 +1,31 @@
+{
+  "name": "saathi-priya-brain",
+  "version": "1.0.0",
+  "description": "Secure central AI brain for authorized apps, tools and devices.",
+  "main": "server.js",
+  "scripts": {
+    "test": "node scripts/run-tests.js",
+    "start": "node server.js",
+    "check": "node scripts/check-source.js"
+  },
+  "keywords": [
+    "saathi-priya",
+    "central-brain",
+    "ai",
+    "security",
+    "connectors"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
