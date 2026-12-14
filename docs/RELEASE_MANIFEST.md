@@ -28,3 +28,18 @@
 
 ## Package hygiene
 The distributable archive excludes `.env`, live SQLite databases and sidecars, logs, `node_modules`, encrypted backups and temporary runtime files. The original uploaded ZIP and Desktop project were not modified.
+
+## Fresh runtime verification - 12 December 2026
+
+- Command: set NODE_OPTIONS= && npm test
+- Environment: Windows CMD; NODE_OPTIONS cleared; isolated test runner; dotenv disabled for child processes; temporary test database and audit paths.
+- Unit tests: 79 passed, 0 failed, 0 skipped.
+- Integration tests: 4 passed, 0 failed, 0 skipped.
+- Tool Registry: 29 checks passed, 0 failed.
+- Orchestrator: 30 checks passed, 0 failed.
+- SQLite regression: all 4 reported checks passed.
+- Total named checks: 142, plus 4 SQLite regression checks.
+- Final result: All isolated test suites passed.
+- Process exit code: Not separately captured.
+- Setup caveat: No dependency installation or manual server startup was performed.
+- Temporary test directory: Cleaned by the test runner.

@@ -1,61 +1,322 @@
-'use strict';
+﻿'use strict';
 
-// One-command, isolated test orchestrator. It never loads the project's .env.
+/**
+ * Saathi Priya isolated test orchestrator.
+ *
+ * Hinglish documentation:
+ * - Project ki asli .env file kabhi load nahi hoti.
+ * - Child processes ko controlled environment milta hai.
+ * - Database, audit aur user-profile paths temporary hote hain.
+ * - Test groups sequentially execute hote hain.
+ * - Ek group fail hone par bhi baaki groups execute hote hain.
+ * - Har group ke execution par timeout lagu hota hai.
+ * - Kisi bhi test ya cleanup failure par exit code 1 hota hai.
+ */
+
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const root = path.resolve(__dirname, '..');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'saathi-test-run-'));
-const env = {};
-for (const key of ['PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'ComSpec', 'PATHEXT']) {
-  if (process.env[key]) env[key] = process.env[key];
-}
-Object.assign(env, {
-  NODE_ENV: 'test', AI_PROVIDER: 'none', BRAIN_API_KEY: 'saathi-test-only-key',
-  SAATHI_DISABLE_DOTENV: '1',
-  DOTENV_CONFIG_PATH: path.join(temp, 'dotenv-disabled.test-env'),
-  SAATHI_DB_PATH: path.join(temp, 'saathi-test.sqlite'),
-  SAATHI_AUDIT_LOG_PATH: path.join(temp, 'security-audit.log')
-});
+const projectRoot = path.resolve(__dirname, '..');
+const TEST_TIMEOUT_MS = 5 * 60 * 1000;
 
 const results = [];
-function collect(dir) {
-  const base = path.join(root, dir);
-  if (!fs.existsSync(base)) return [];
-  return fs.readdirSync(base, { withFileTypes: true }).flatMap(entry => {
-    const full = path.join(base, entry.name);
-    if (entry.isDirectory()) return collect(path.relative(root, full));
-    return entry.isFile() && entry.name.endsWith('.test.js') ? [full] : [];
-  }).sort();
-}
-function run(name, args) {
-  process.stdout.write(`\\n=== ${name} ===\\n`);
-  const result = spawnSync(process.execPath, args, { cwd: root, env, stdio: 'inherit', windowsHide: true });
-  const ok = !result.error && result.status === 0;
-  results.push({ name, ok, detail: result.error ? result.error.message : `exit ${result.status}` });
-  if (!ok) process.stderr.write(`${name} FAILED (${results.at(-1).detail})\\n`);
-}
-try {
-  const groups = [
-    ['Unit', collect('tests/unit')],
-    ['Integration', collect('tests/integration')],
-    ['Security', collect('tests/security')],
-    ['End-to-end', collect('tests/end-to-end')]
-  ];
-  for (const [name, files] of groups) {
-    if (files.length) run(`${name} tests (${files.length} files)`, ['--test', '--test-concurrency=1', ...files]);
-    else { results.push({ name: `${name} tests`, ok: true, skipped: true, detail: 'no automated test files' }); }
+
+function createTestEnvironment(temporaryDirectory) {
+  const isolatedDirectories = {
+    userProfile: path.join(temporaryDirectory, 'user-profile'),
+    appData: path.join(temporaryDirectory, 'app-data'),
+    localAppData: path.join(temporaryDirectory, 'local-app-data'),
+    home: path.join(temporaryDirectory, 'home')
+  };
+
+  for (const directory of Object.values(isolatedDirectories)) {
+    fs.mkdirSync(directory, { recursive: true });
   }
-  run('Legacy regression checks', [path.join(root, 'scripts/run-regression.js')]);
-  const passed = results.filter(x => x.ok && !x.skipped).length;
-  const failed = results.filter(x => !x.ok).length;
-  const skipped = results.filter(x => x.skipped).length;
-  process.stdout.write('\\n=== TEST SUMMARY ===\\n');
-  for (const item of results) process.stdout.write(`${item.ok ? (item.skipped ? 'SKIP' : 'PASS') : 'FAIL'}  ${item.name} — ${item.detail}\\n`);
-  process.stdout.write(`\\nPassed groups: ${passed}; failed groups: ${failed}; skipped groups: ${skipped}.\\n`);
-  if (failed) process.exitCode = 1;
+
+  const environment = {};
+
+  const inheritedNames = [
+    'PATH',
+    'SystemRoot',
+    'WINDIR',
+    'ComSpec',
+    'PATHEXT'
+  ];
+
+  for (const name of inheritedNames) {
+    if (process.env[name]) {
+      environment[name] = process.env[name];
+    }
+  }
+
+  return {
+    ...environment,
+    NODE_ENV: 'test',
+    AI_PROVIDER: 'none',
+    BRAIN_API_KEY: 'saathi-test-only-key',
+    SAATHI_DISABLE_DOTENV: '1',
+    DOTENV_CONFIG_PATH: path.join(
+      temporaryDirectory,
+      'dotenv-disabled.test-env'
+    ),
+    SAATHI_DB_PATH: path.join(
+      temporaryDirectory,
+      'default-test.sqlite'
+    ),
+    SAATHI_AUDIT_LOG_PATH: path.join(
+      temporaryDirectory,
+      'security-audit.log'
+    ),
+    USERPROFILE: isolatedDirectories.userProfile,
+    APPDATA: isolatedDirectories.appData,
+    LOCALAPPDATA: isolatedDirectories.localAppData,
+    HOME: isolatedDirectories.home,
+    TEMP: temporaryDirectory,
+    TMP: temporaryDirectory
+  };
+}
+
+function collectTestFiles(directory) {
+  const base = path.join(projectRoot, directory);
+
+  if (!fs.existsSync(base)) {
+    return [];
+  }
+
+  const entries = fs.readdirSync(base, {
+    withFileTypes: true
+  });
+
+  const files = [];
+
+  for (const entry of entries) {
+    const fullPath = path.join(base, entry.name);
+
+    if (entry.isDirectory()) {
+      files.push(
+        ...collectTestFiles(
+          path.relative(projectRoot, fullPath)
+        )
+      );
+      continue;
+    }
+
+    if (
+      entry.isFile() &&
+      entry.name.endsWith('.test.js')
+    ) {
+      files.push(fullPath);
+    }
+  }
+
+  return files.sort();
+}
+
+function runSuite(name, args, environment) {
+  process.stdout.write(`\n=== ${name} ===\n`);
+
+  let result;
+
+  try {
+    result = spawnSync(process.execPath, args, {
+      cwd: projectRoot,
+      env: environment,
+      stdio: 'inherit',
+      windowsHide: true,
+      timeout: TEST_TIMEOUT_MS
+    });
+  } catch (error) {
+    results.push({
+      name,
+      ok: false,
+      detail: `Spawn exception: ${error.message}`
+    });
+
+    process.stderr.write(
+      `${name} FAILED: ${error.message}\n`
+    );
+
+    return false;
+  }
+
+  if (result.error) {
+    const detail = result.error.code === 'ETIMEDOUT'
+      ? `Timed out after ${TEST_TIMEOUT_MS / 1000} seconds`
+      : result.error.message;
+
+    results.push({
+      name,
+      ok: false,
+      detail
+    });
+
+    process.stderr.write(
+      `${name} FAILED: ${detail}\n`
+    );
+
+    return false;
+  }
+
+  if (result.status !== 0) {
+    const detail = result.status === null
+      ? `Terminated by signal ${result.signal || 'unknown'}`
+      : `Exit code ${result.status}`;
+
+    results.push({
+      name,
+      ok: false,
+      detail
+    });
+
+    process.stderr.write(
+      `${name} FAILED: ${detail}\n`
+    );
+
+    return false;
+  }
+
+  results.push({
+    name,
+    ok: true,
+    detail: 'exit 0'
+  });
+
+  return true;
+}
+
+function registerSkipped(name) {
+  results.push({
+    name,
+    ok: true,
+    skipped: true,
+    detail: 'No automated test files'
+  });
+}
+
+function printSummary() {
+  const passed = results.filter(
+    item => item.ok && !item.skipped
+  ).length;
+
+  const failed = results.filter(
+    item => !item.ok
+  ).length;
+
+  const skipped = results.filter(
+    item => item.skipped
+  ).length;
+
+  process.stdout.write('\n=== TEST SUMMARY ===\n');
+
+  for (const item of results) {
+    const status = !item.ok
+      ? 'FAIL'
+      : item.skipped
+        ? 'SKIP'
+        : 'PASS';
+
+    process.stdout.write(
+      `${status} | ${item.name} | ${item.detail}\n`
+    );
+  }
+
+  process.stdout.write(
+    `\nPassed groups: ${passed}; ` +
+    `failed groups: ${failed}; ` +
+    `skipped groups: ${skipped}.\n`
+  );
+
+  if (failed > 0) {
+    process.exitCode = 1;
+    process.stderr.write(
+      '\nSome test groups failed. Review the report above.\n'
+    );
+  } else {
+    process.stdout.write(
+      '\nAll available isolated test suites passed.\n'
+    );
+  }
+}
+
+function main(temporaryDirectory) {
+  const environment = createTestEnvironment(
+    temporaryDirectory
+  );
+
+  const groups = [
+    ['Unit', 'tests/unit'],
+    ['Integration', 'tests/integration'],
+    ['Security', 'tests/security'],
+    ['End-to-end', 'tests/end-to-end']
+  ];
+
+  for (const [name, directory] of groups) {
+    const files = collectTestFiles(directory);
+
+    if (files.length === 0) {
+      registerSkipped(`${name} tests`);
+      continue;
+    }
+
+    runSuite(
+      `${name} tests (${files.length} files)`,
+      [
+        '--test',
+        '--test-concurrency=1',
+        ...files
+      ],
+      environment
+    );
+  }
+
+  const regressionRunner = path.join(
+    projectRoot,
+    'scripts',
+    'run-regression.js'
+  );
+
+  runSuite(
+    'Legacy regression checks',
+    [regressionRunner],
+    environment
+  );
+
+  printSummary();
+}
+
+let temporaryDirectory = null;
+
+try {
+  temporaryDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'saathi-test-run-')
+  );
+
+  main(temporaryDirectory);
+} catch (error) {
+  process.exitCode = 1;
+
+  process.stderr.write(
+    `\nTEST RUNNER ERROR: ${error.stack || error.message}\n`
+  );
 } finally {
-  fs.rmSync(temp, { recursive: true, force: true });
+  if (temporaryDirectory) {
+    try {
+      fs.rmSync(temporaryDirectory, {
+        recursive: true,
+        force: true
+      });
+
+      process.stdout.write(
+        '\nTemporary test directory cleaned successfully.\n'
+      );
+    } catch (error) {
+      process.exitCode = 1;
+
+      process.stderr.write(
+        `\nCLEANUP ERROR: ${error.message}\n`
+      );
+    }
+  }
 }
